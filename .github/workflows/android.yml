@@ -1,0 +1,78 @@
+name: Build Talkative APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'talkative/**'
+      - '!talkative/*.apk'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: talkative-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Copy the web app into the APK
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          cp -r talkative/* android/app/src/main/assets/www/
+          rm -f android/app/src/main/assets/www/*.apk
+
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/release.jks"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$KS"
+            PASS="$KS_PASS"
+          else
+            echo "No ANDROID_KEYSTORE_B64 secret: signing with a one-off key."
+            PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias talkative \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Talkative"
+          fi
+          echo "::add-mask::$PASS"
+          echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: talkative-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish APK to the website
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk talkative/talkative.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add talkative/talkative.apk
+          git commit -m "Perbarui talkative.apk (build ${{ github.run_number }})"
+          git pull --rebase origin main
+          git push origin HEAD:main

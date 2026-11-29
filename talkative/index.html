@@ -591,11 +591,13 @@ let voices = [];
 function loadVoices(){ try { voices = speechSynthesis.getVoices() || []; } catch(e) { voices = []; } }
 if ("speechSynthesis" in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 function hasVoice(lang){
+  if (window.TalkativeNative) { try { return TalkativeNative.hasVoice(lang); } catch(e) { return true; } }
   if (!("speechSynthesis" in window)) return false;
   if (!voices.length) return lang === "en";
   return voices.some(v => v.lang && v.lang.toLowerCase().startsWith(lang));
 }
 function speak(text, lang, rate){
+  if (window.TalkativeNative) { try { TalkativeNative.speak(String(text), DATA[lang].tts, rate || 0.9); } catch(e) {} return; }
   if (!("speechSynthesis" in window)) { toast("Perangkat ini tidak mendukung suara."); return; }
   try {
     speechSynthesis.cancel();
@@ -1170,7 +1172,7 @@ const TOPICS = [["intro","Perkenalan diri"],["daily","Kegiatan sehari-hari"],["f
 const LEVELS = [["beginner","Pemula"],["intermediate","Menengah"],["advanced","Mahir"]];
 const CAP = { sample:null, dict:null, tts:null, ready:false };
 (async()=>{
-  if (!window.claude || !window.claude.use) { CAP.remote = true; CAP.sample = {remote:true}; CAP.dict = webDictation(); }
+  if (!window.claude || !window.claude.use) { CAP.remote = true; CAP.sample = {remote:true}; CAP.dict = nativeDictation() || webDictation(); }
   else { try { [CAP.sample, CAP.dict, CAP.tts] = await Promise.all(["sample","dictation","tts"].map(n=>window.claude.use(n).catch(()=>null))); } catch(e) {} }
   CAP.ready=true;
   if (CAP.dict){
@@ -1377,6 +1379,34 @@ async function remoteChat(lang, c, opening, hist){
   if (r.status===404 || r.status===405 || r.status===501) throw {code:"no_server"};
   if (!r.ok) throw {code:"server"};
   return r.json();
+}
+function nativeDictation(){
+  const N = window.TalkativeNative;
+  if (!N) return null;
+  try { if (!N.canListen()) return null; } catch(e) { return null; }
+  let state="idle", res=null, rej=null, stopDone=null;
+  const h={};
+  window.__tkDict = (ev, arg)=>{
+    if (ev==="start"){ state="listening"; if(h.s) h.s({state:"listening"}); if(res){ res(); res=rej=null; } }
+    else if (ev==="partial"){ if(h.p) h.p({text:arg||""}); }
+    else if (ev==="final"){ if(h.p) h.p({text:""}); if(arg && h.f) h.f({text:arg}); }
+    else if (ev==="end"){
+      const was=state; state="idle";
+      if (rej && was!=="listening"){ rej({code:arg||"upstream_error"}); res=rej=null; }
+      if (h.s) h.s({state:"idle", reason:arg||"stopped"});
+      if (stopDone){ stopDone(); stopDone=null; }
+    }
+  };
+  return {
+    onPartial(f){ h.p=f; return ()=>{}; }, onFinal(f){ h.f=f; return ()=>{}; }, onState(f){ h.s=f; return ()=>{}; },
+    active(){ return state!=="idle"; },
+    start(opts){ return new Promise((resolve,reject)=>{
+      if (state!=="idle"){ resolve(); return; }
+      res=resolve; rej=reject; state="starting"; if(h.s) h.s({state:"starting"});
+      try { N.startListening((opts && opts.language)==="ar" ? "ar-SA" : "en-US"); } catch(e){ window.__tkDict("end","upstream_error"); }
+    }); },
+    stop(){ if(state==="idle") return Promise.resolve(); return new Promise(r=>{ stopDone=r; try{ N.stopListening(); }catch(e){ window.__tkDict("end","stopped"); } }); }
+  };
 }
 function webDictation(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
