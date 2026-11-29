@@ -1,0 +1,17 @@
+{
+  "name": "Talkative: Belajar Inggris & Arab",
+  "short_name": "Talkative",
+  "description": "Belajar bahasa Inggris dan Arab dengan pelajaran singkat dan teman ngobrol AI.",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFF9EF",
+  "theme_color": "#0E7A63",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
